@@ -1,9 +1,12 @@
 import { ItemView, TFile, WorkspaceLeaf } from "obsidian";
 import type QgProjectWorkbenchPlugin from "./main";
-import { dayNumber, displayName, NoteRecord, Snapshot } from "./model";
+import { displayName, NoteRecord, Snapshot } from "./model";
 import { renderBoard } from "./ui/board";
 import {
   isOverdue,
+  matchesStatusFilters,
+  matchesTypeFilters,
+  presetDateRange,
   rawText,
   relatedDailies,
   relatedUnits,
@@ -14,13 +17,16 @@ import {
 import { RecordDetailModal } from "./ui/detail";
 import { renderGantt } from "./ui/gantt";
 import { renderOverview } from "./ui/overview";
+import { MultiSelectDropdown } from "./ui/searchable-select";
 import { DEFAULT_TABLE_COLUMNS, renderTable } from "./ui/table";
 import { Tab, UiContext, WorkbenchState } from "./ui/types";
+import { renderUnitOverview } from "./ui/unit-overview";
 
 export const VIEW_TYPE_QG_WORKBENCH = "qg-project-workbench";
 
 const TAB_LABELS: Record<Tab, string> = {
   overview: "项目总览",
+  unitOverview: "子项总览",
   board: "卡片看板",
   gantt: "Gantt",
   table: "表格",
@@ -31,6 +37,9 @@ const DATE_FILTERS: { value: string; label: string }[] = [
   { value: "overdue", label: "已逾期" },
   { value: "week", label: "本周" },
   { value: "month", label: "本月" },
+  { value: "2months", label: "近2月" },
+  { value: "3months", label: "近3月" },
+  { value: "6months", label: "近半年" },
   { value: "none", label: "无日期" },
 ];
 
@@ -38,14 +47,20 @@ export class QgView extends ItemView {
   private state: WorkbenchState = {
     tab: "overview",
     query: "",
-    projectPath: "",
+    projectPaths: [],
+    unitPaths: [],
+    overviewProjectPath: "",
+    overviewUnitPath: "",
     stageFilter: "",
-    statusFilter: "",
+    entityStatusFilters: [],
+    dailyStatusFilters: [],
+    typeFilters: [],
     dateFilter: "",
     boardMode: "unit",
     boardGroup: "status",
     collapsedBoard: new Set(),
     ganttZoom: "month",
+    ganttViewport: null,
     ganttCompact: false,
     collapsedProjects: new Set(),
     activityExpanded: {},
@@ -62,9 +77,12 @@ export class QgView extends ItemView {
   private body!: HTMLElement;
   private stats!: HTMLElement;
   private searchInput!: HTMLInputElement;
-  private projectSelect!: HTMLSelectElement;
+  private projectSelect!: MultiSelectDropdown;
+  private unitSelect!: MultiSelectDropdown;
   private stageSelect!: HTMLSelectElement;
-  private statusSelect!: HTMLSelectElement;
+  private entityStatusSelect!: MultiSelectDropdown;
+  private dailyStatusSelect!: MultiSelectDropdown;
+  private typeSelect!: MultiSelectDropdown;
   private dateSelect!: HTMLSelectElement;
   private tabButtons = new Map<Tab, HTMLButtonElement>();
   private unsubscribe: (() => void) | null = null;
@@ -112,32 +130,52 @@ export class QgView extends ItemView {
     const filters = header.createDiv({ cls: "qg-filters" });
     this.searchInput = filters.createEl("input", {
       cls: "qg-search",
-      attr: { type: "search", placeholder: "搜索名称、属性、项目或单体…" },
+      attr: { type: "search", placeholder: "搜索笔记…" },
     });
     this.searchInput.addEventListener("input", () => {
       this.state.query = this.searchInput.value.trim();
       this.state.tablePage = 0;
       this.render();
     });
-    this.projectSelect = filters.createEl("select", { cls: "qg-filter-select qg-project-select" });
-    this.projectSelect.addEventListener("change", () => {
-      this.state.projectPath = this.projectSelect.value;
+    this.projectSelect = new MultiSelectDropdown(filters, "qg-project-filter", "全部项目", (values) => {
+      this.state.projectPaths = values;
+      this.state.unitPaths = [];
       this.state.tablePage = 0;
+      this.syncFilterOptions();
       this.render();
     });
-    this.stageSelect = filters.createEl("select", { cls: "qg-filter-select" });
+    this.stageSelect = filters.createEl("select", { cls: "qg-filter-select qg-stage-filter" });
     this.stageSelect.addEventListener("change", () => {
       this.state.stageFilter = this.stageSelect.value;
       this.state.tablePage = 0;
       this.render();
     });
-    this.statusSelect = filters.createEl("select", { cls: "qg-filter-select" });
-    this.statusSelect.addEventListener("change", () => {
-      this.state.statusFilter = this.statusSelect.value;
+    this.unitSelect = new MultiSelectDropdown(filters, "qg-unit-filter", "全部子项", (values) => {
+      this.state.unitPaths = values;
       this.state.tablePage = 0;
       this.render();
     });
-    this.dateSelect = filters.createEl("select", { cls: "qg-filter-select" });
+    this.entityStatusSelect = new MultiSelectDropdown(
+      filters,
+      "qg-entity-status-filter",
+      "项目/子项状态",
+      (values) => {
+        this.state.entityStatusFilters = values;
+        this.state.tablePage = 0;
+        this.render();
+      },
+    );
+    this.dailyStatusSelect = new MultiSelectDropdown(filters, "qg-daily-status-filter", "日记状态", (values) => {
+      this.state.dailyStatusFilters = values;
+      this.state.tablePage = 0;
+      this.render();
+    });
+    this.typeSelect = new MultiSelectDropdown(filters, "qg-type-filter", "类型", (values) => {
+      this.state.typeFilters = values;
+      this.state.tablePage = 0;
+      this.render();
+    });
+    this.dateSelect = filters.createEl("select", { cls: "qg-filter-select qg-date-filter" });
     for (const option of DATE_FILTERS) {
       this.dateSelect.createEl("option", { text: option.label, value: option.value });
     }
@@ -162,37 +200,59 @@ export class QgView extends ItemView {
   async onClose(): Promise<void> {
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.projectSelect.destroy();
+    this.unitSelect.destroy();
+    this.entityStatusSelect.destroy();
+    this.dailyStatusSelect.destroy();
+    this.typeSelect.destroy();
     this.contentEl.empty();
   }
 
   private clearFilters(): void {
     this.state.query = "";
-    this.state.projectPath = "";
+    this.state.projectPaths = [];
+    this.state.unitPaths = [];
+    this.state.overviewProjectPath = "";
+    this.state.overviewUnitPath = "";
     this.state.stageFilter = "";
-    this.state.statusFilter = "";
+    this.state.entityStatusFilters = [];
+    this.state.dailyStatusFilters = [];
+    this.state.typeFilters = [];
     this.state.dateFilter = "";
     this.state.tablePage = 0;
     this.searchInput.value = "";
-    this.projectSelect.value = "";
     this.stageSelect.value = "";
-    this.statusSelect.value = "";
     this.dateSelect.value = "";
+    this.syncFilterOptions();
     this.render();
   }
 
   private syncFilterOptions(): void {
     const snapshot = this.plugin.index.getSnapshot();
-    replaceOptions(
-      this.projectSelect,
-      "全部项目",
+    const projectPaths = new Set(snapshot.projects.map((project) => project.path));
+    this.state.projectPaths = this.state.projectPaths.filter((path) => projectPaths.has(path));
+    this.projectSelect.setOptions(
       snapshot.projects.map((project) => ({
         value: project.path,
         label: `${displayName(project)}${project.stage ? ` · ${project.stage}` : ""}`,
       })),
-      this.state.projectPath,
+      this.state.projectPaths,
     );
-    if (!snapshot.records.has(this.state.projectPath)) this.state.projectPath = "";
-    this.projectSelect.value = this.state.projectPath;
+
+    const unitOptions = snapshot.units.filter((unit) =>
+      this.state.projectPaths.length === 0 || this.state.projectPaths.some((path) =>
+        snapshot.projectUnits.get(path)?.has(unit.path),
+      ),
+    );
+    const unitPaths = new Set(unitOptions.map((unit) => unit.path));
+    this.state.unitPaths = this.state.unitPaths.filter((path) => unitPaths.has(path));
+    this.unitSelect.setOptions(
+      unitOptions.map((unit) => ({
+        value: unit.path,
+        label: `${displayName(unit)}${unit.stage ? ` · ${unit.stage}` : ""}`,
+      })),
+      this.state.unitPaths,
+    );
 
     const all = [...snapshot.projects, ...snapshot.units, ...snapshot.dailies];
     const stages = unique(all.map((record) => record.stage));
@@ -205,15 +265,25 @@ export class QgView extends ItemView {
     if (this.state.stageFilter && !stages.includes(this.state.stageFilter)) this.state.stageFilter = "";
     this.stageSelect.value = this.state.stageFilter;
 
-    const statuses = unique(all.map(statusOf));
-    replaceOptions(
-      this.statusSelect,
-      "全部状态",
-      statuses.map((value) => ({ value, label: value })),
-      this.state.statusFilter,
+    const entityStatuses = unique([...snapshot.projects, ...snapshot.units].map((record) => record.status));
+    this.state.entityStatusFilters = this.state.entityStatusFilters.filter((status) =>
+      entityStatuses.includes(status),
     );
-    if (this.state.statusFilter && !statuses.includes(this.state.statusFilter)) this.state.statusFilter = "";
-    this.statusSelect.value = this.state.statusFilter;
+    this.entityStatusSelect.setOptions(
+      entityStatuses.map((value) => ({ value, label: value })),
+      this.state.entityStatusFilters,
+    );
+
+    const dailyStatuses = unique(snapshot.dailies.map((record) => record.completion));
+    this.state.dailyStatusFilters = this.state.dailyStatusFilters.filter((status) => dailyStatuses.includes(status));
+    this.dailyStatusSelect.setOptions(
+      dailyStatuses.map((value) => ({ value, label: value })),
+      this.state.dailyStatusFilters,
+    );
+
+    const types = unique(snapshot.dailies.map((record) => record.noteType));
+    this.state.typeFilters = this.state.typeFilters.filter((type) => types.includes(type));
+    this.typeSelect.setOptions(types.map((value) => ({ value, label: value })), this.state.typeFilters);
   }
 
   private render(): void {
@@ -226,6 +296,7 @@ export class QgView extends ItemView {
     );
     this.body.empty();
     this.body.scrollTop = 0;
+    this.body.classList.toggle("qg-body-contained", this.state.tab === "gantt" || this.state.tab === "table");
     const context: UiContext = {
       app: this.app,
       snapshot,
@@ -238,49 +309,64 @@ export class QgView extends ItemView {
       openRecord: (record) => new RecordDetailModal(this.app, context, record).open(),
       openPath: (path) => this.openPath(path),
       selectProject: (path) => {
-        this.state.projectPath = path;
-        this.state.tablePage = 0;
-        this.projectSelect.value = path;
+        this.state.overviewProjectPath = path;
+        this.render();
+      },
+      selectUnit: (path) => {
+        this.state.overviewUnitPath = path;
         this.render();
       },
       rerender: () => this.render(),
     };
     if (this.state.tab === "overview") renderOverview(context);
+    if (this.state.tab === "unitOverview") renderUnitOverview(context);
     if (this.state.tab === "board") renderBoard(context);
     if (this.state.tab === "gantt") renderGantt(context);
     if (this.state.tab === "table") renderTable(context);
   }
 
   private filteredProjects(snapshot: Snapshot): NoteRecord[] {
+    const selectedProjects = new Set(this.state.projectPaths);
     return snapshot.projects.filter((project) => {
-      if (this.state.projectPath && project.path !== this.state.projectPath) return false;
+      if (selectedProjects.size > 0 && !selectedProjects.has(project.path)) return false;
+      if (
+        this.state.unitPaths.length > 0 &&
+        !this.state.unitPaths.some((path) => snapshot.projectUnits.get(project.path)?.has(path))
+      ) return false;
       return this.matches(project, snapshot);
     });
   }
 
   private filteredUnits(snapshot: Snapshot): NoteRecord[] {
-    const allowed = this.state.projectPath
-      ? snapshot.projectUnits.get(this.state.projectPath) ?? new Set<string>()
-      : null;
+    const selectedUnits = new Set(this.state.unitPaths);
     return snapshot.units.filter((unit) => {
-      if (allowed && !allowed.has(unit.path)) return false;
+      if (
+        this.state.projectPaths.length > 0 &&
+        !this.state.projectPaths.some((path) => snapshot.projectUnits.get(path)?.has(unit.path))
+      ) return false;
+      if (selectedUnits.size > 0 && !selectedUnits.has(unit.path)) return false;
       return this.matches(unit, snapshot);
     });
   }
 
   private filteredDailies(snapshot: Snapshot): NoteRecord[] {
-    const allowed = this.state.projectPath
-      ? snapshot.projectDailies.get(this.state.projectPath) ?? new Set<string>()
-      : null;
     return snapshot.dailies.filter((daily) => {
-      if (allowed && !allowed.has(daily.path)) return false;
+      if (
+        this.state.projectPaths.length > 0 &&
+        !this.state.projectPaths.some((path) => snapshot.projectDailies.get(path)?.has(daily.path))
+      ) return false;
+      if (
+        this.state.unitPaths.length > 0 &&
+        !this.state.unitPaths.some((path) => snapshot.unitDailies.get(path)?.has(daily.path))
+      ) return false;
       return this.matches(daily, snapshot);
     });
   }
 
   private matches(record: NoteRecord, snapshot: Snapshot): boolean {
     if (this.state.stageFilter && record.stage !== this.state.stageFilter) return false;
-    if (this.state.statusFilter && statusOf(record) !== this.state.statusFilter) return false;
+    if (!matchesStatusFilters(record, this.state.entityStatusFilters, this.state.dailyStatusFilters)) return false;
+    if (!matchesTypeFilters(record, this.state.typeFilters)) return false;
     if (this.state.dateFilter && !matchesDate(record, snapshot, this.state.dateFilter)) return false;
     if (!this.state.query) return true;
     const fieldText = Object.keys(record.fields)
@@ -296,10 +382,6 @@ export class QgView extends ItemView {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (file instanceof TFile) void this.app.workspace.getLeaf(false).openFile(file);
   }
-}
-
-function statusOf(record: NoteRecord): string {
-  return record.kind === "daily" ? record.completion : record.status;
 }
 
 function unique(values: string[]): string[] {
@@ -332,20 +414,9 @@ function matchesDate(record: NoteRecord, snapshot: Snapshot, filter: string): bo
     if (record.kind === "daily") return !record.date && !record.deadline;
     return !scheduleRange(record) && record.planDates.length === 0;
   }
-  const now = today();
-  let start = "";
-  let end = "";
-  if (filter === "week") {
-    const day = dayNumber(now);
-    const monday = day - ((new Date(day * 86400000).getUTCDay() + 6) % 7);
-    start = dateFromDay(monday);
-    end = dateFromDay(monday + 6);
-  } else if (filter === "month") {
-    start = `${now.slice(0, 7)}-01`;
-    end = `${now.slice(0, 7)}-31`;
-  } else {
-    return true;
-  }
+  const range = presetDateRange(filter, today());
+  if (!range) return true;
+  const { start, end } = range;
   if (overlapsRecord(record, start, end)) return true;
   if (record.kind !== "daily" && relatedDailies(record, snapshot).some((daily) => overlapsRecord(daily, start, end))) {
     return true;
@@ -360,8 +431,4 @@ function overlapsRecord(record: NoteRecord, start: string, end: string): boolean
   if (dates.some((date) => date && date >= start && date <= end)) return true;
   const schedule = scheduleRange(record);
   return Boolean(schedule && schedule.start <= end && schedule.end >= start);
-}
-
-function dateFromDay(day: number): string {
-  return new Date(day * 86400000).toISOString().slice(0, 10);
 }

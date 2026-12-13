@@ -2,6 +2,7 @@ import { NoteRecord } from "../model";
 import {
   addBadge,
   addStatus,
+  compareProjectNumbers,
   daysSince,
   emptyState,
   formatRange,
@@ -27,12 +28,12 @@ export function renderOverview(context: UiContext): void {
     return;
   }
 
-  if (!state.projectPath) {
+  if (!state.overviewProjectPath) {
     renderProjectGallery(context);
     return;
   }
 
-  const project = projects.find((item) => item.path === state.projectPath);
+  const project = projects.find((item) => item.path === state.overviewProjectPath);
   if (!project) {
     emptyState(context, "所选项目不符合当前的其他筛选条件。");
     return;
@@ -138,7 +139,8 @@ function renderUnits(parent: HTMLElement, context: UiContext, units: NoteRecord[
     return;
   }
   const list = section.createDiv({ cls: "qg-unit-list" });
-  for (const unit of units.slice(0, context.settings.maxRows)) {
+  const sortedUnits = [...units].sort(compareProjectNumbers);
+  for (const unit of sortedUnits.slice(0, context.settings.maxRows)) {
     const item = list.createDiv({ cls: "qg-unit-list-item", attr: { tabindex: "0" } });
     item.addEventListener("click", () => context.openRecord(unit));
     item.addEventListener("keydown", (event) => {
@@ -148,7 +150,9 @@ function renderUnits(parent: HTMLElement, context: UiContext, units: NoteRecord[
     main.createDiv({ cls: "qg-unit-list-title", text: recordTitle(unit) });
     main.createDiv({
       cls: "qg-muted",
-      text: [unit.stage, rawText(unit, "负责人"), formatRange(scheduleRange(unit))].filter(Boolean).join(" · "),
+      text: [rawText(unit, "项目编号"), unit.stage, rawText(unit, "负责人"), formatRange(scheduleRange(unit))]
+        .filter(Boolean)
+        .join(" · "),
     });
     const side = item.createDiv({ cls: "qg-unit-list-side" });
     addStatus(side, unit);

@@ -3,6 +3,7 @@ import {
   DateRange,
   dayNumber,
   displayName,
+  fromDayNumber,
   NoteRecord,
   parseDate,
   rangeOf,
@@ -17,11 +18,51 @@ export function today(): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
+export function presetDateRange(filter: string, base = today()): DateRange | null {
+  if (filter === "week") {
+    const day = dayNumber(base);
+    const monday = day - ((new Date(day * 86400000).getUTCDay() + 6) % 7);
+    return { start: fromDayNumber(monday), end: fromDayNumber(monday + 6) };
+  }
+  if (filter === "month") {
+    const [year, month] = base.split("-").map(Number);
+    return {
+      start: `${base.slice(0, 7)}-01`,
+      end: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10),
+    };
+  }
+  const months = filter === "2months" ? 2 : filter === "3months" ? 3 : filter === "6months" ? 6 : 0;
+  if (months > 0) return { start: shiftMonth(base, -(months - 1)), end: base };
+  return null;
+}
+
+function shiftMonth(date: string, offset: number): string {
+  const source = new Date(`${date}T00:00:00Z`);
+  const target = new Date(Date.UTC(source.getUTCFullYear(), source.getUTCMonth() + offset, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(source.getUTCDate(), lastDay));
+  return target.toISOString().slice(0, 10);
+}
+
 export function rawText(record: NoteRecord, key: string): string {
   const value = record.fields[key];
   if (value === null || value === undefined) return "";
   if (typeof value === "object" && !Array.isArray(value)) return JSON.stringify(value);
   return asValues(value).join("、");
+}
+
+export function projectNumber(record: NoteRecord): string {
+  return rawText(record, "项目编号");
+}
+
+export function compareProjectNumbers(a: NoteRecord, b: NoteRecord): number {
+  const aNumber = projectNumber(a);
+  const bNumber = projectNumber(b);
+  if (!aNumber && !bNumber) return displayName(a).localeCompare(displayName(b), "zh-CN", { numeric: true });
+  if (!aNumber) return 1;
+  if (!bNumber) return -1;
+  return aNumber.localeCompare(bNumber, "zh-CN", { numeric: true, sensitivity: "base" }) ||
+    displayName(a).localeCompare(displayName(b), "zh-CN", { numeric: true });
 }
 
 export function scheduleRange(record: NoteRecord): DateRange | null {
@@ -54,9 +95,33 @@ export function relatedUnits(record: NoteRecord, snapshot: Snapshot): NoteRecord
     .filter((item): item is NoteRecord => Boolean(item));
 }
 
+export function relatedProjects(record: NoteRecord, snapshot: Snapshot): NoteRecord[] {
+  if (record.kind === "project") return [record];
+  if (record.kind === "daily") {
+    const paths = snapshot.dailyRelations.get(record.path)?.projectPaths ?? new Set<string>();
+    return snapshot.projects.filter((project) => paths.has(project.path));
+  }
+  return snapshot.projects.filter((project) => snapshot.projectUnits.get(project.path)?.has(record.path));
+}
+
 export function lastActivity(record: NoteRecord, snapshot: Snapshot): string {
   if (record.kind === "daily") return record.date;
   return relatedDailies(record, snapshot)[0]?.date ?? "";
+}
+
+export function matchesStatusFilters(
+  record: NoteRecord,
+  entityStatuses: string[],
+  dailyStatuses: string[],
+): boolean {
+  if (record.kind === "daily") {
+    return dailyStatuses.length === 0 || dailyStatuses.includes(record.completion);
+  }
+  return entityStatuses.length === 0 || entityStatuses.includes(record.status);
+}
+
+export function matchesTypeFilters(record: NoteRecord, types: string[]): boolean {
+  return record.kind !== "daily" || types.length === 0 || types.includes(record.noteType);
 }
 
 export function isComplete(record: NoteRecord): boolean {

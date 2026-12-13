@@ -15,7 +15,7 @@ import {
   scheduleRange,
   today,
 } from "./common";
-import { GanttZoom, UiContext } from "./types";
+import { GanttViewport, GanttZoom, UiContext } from "./types";
 
 interface GanttRow {
   record: NoteRecord;
@@ -84,7 +84,7 @@ export function renderGantt(context: UiContext): void {
     0,
   );
   const autoCollapseActivities = unitActivityCount > context.settings.maxRows;
-  renderToolbar(context, rows, unassigned.length, autoCollapseActivities);
+  const zoomSelect = renderToolbar(context, rows, unassigned.length, autoCollapseActivities);
   const labelWidth = mobile ? 170 : 270;
   const scale = getScale(state.ganttZoom, Math.max(420, container.clientWidth - labelWidth - 5));
   const start = dayNumber(bounds.start) - scale.padding;
@@ -94,29 +94,47 @@ export function renderGantt(context: UiContext): void {
   const timelineWidth = Math.max(mobile ? 420 : 520, Math.ceil(days * dayWidth));
   const pixelsPerDay = timelineWidth / days;
   const columns = `${labelWidth}px ${timelineWidth}px`;
+  const tickLayout: GanttTickLayout = state.ganttZoom === "fit"
+    ? fitGanttTicks(start, end, timelineWidth)
+    : { zoom: state.ganttZoom, ticks: ganttTicks(start, end, state.ganttZoom) };
+  const { zoom: tickZoom, ticks } = tickLayout;
 
   const legend = container.createDiv({ cls: "qg-gantt-legend" });
   legend.createSpan({ text: "━ 开始—结束", cls: "qg-plan-legend" });
   legend.createSpan({ text: "● 计划 1～3", cls: "qg-plan-dot-legend" });
   legend.createSpan({ text: "◆ 节点 1～3", cls: "qg-milestone-legend" });
   legend.createSpan({ text: "● 实际日记（纵向排列）", cls: "qg-actual-legend" });
-  legend.createSpan({ text: "点击日记名称查看详情", cls: "qg-legend-help" });
+  legend.createSpan({
+    text: state.ganttZoom === "fit" ? "适应宽度：自动稀疏刻度 · 点击日记名称查看详情" : "点击日记名称查看详情",
+    cls: "qg-legend-help",
+  });
 
-  const scroll = container.createDiv({ cls: "qg-gantt-scroll" });
+  const frame = container.createDiv({ cls: "qg-gantt-frame" });
+  const scroll = frame.createDiv({ cls: "qg-gantt-scroll" });
   const canvas = scroll.createDiv({ cls: "qg-gantt-canvas" });
   canvas.style.minWidth = `${labelWidth + timelineWidth}px`;
+  addPeriodBands(canvas, ganttTicks(start, end, tickZoom), labelWidth, start, end, pixelsPerDay);
   const header = canvas.createDiv({ cls: "qg-gantt-row qg-gantt-header" });
   header.style.gridTemplateColumns = columns;
   header.createDiv({ cls: "qg-gantt-label", text: "项目 / 单体" });
   const timelineHeader = header.createDiv({ cls: "qg-gantt-timeline" });
-  setGrid(timelineHeader, state.ganttZoom, pixelsPerDay);
-  for (const tick of ganttTicks(start, end, state.ganttZoom)) {
-    const tickEl = timelineHeader.createDiv({ cls: "qg-gantt-tick", text: tick.label });
+  setGrid(timelineHeader, tickZoom, pixelsPerDay);
+  for (let index = 0; index < ticks.length; index += 1) {
+    const tick = ticks[index];
+    const weekClass = tickZoom === "week" ? " qg-gantt-week-tick" : "";
+    const tickEl = timelineHeader.createDiv({
+      cls: `qg-gantt-tick${tickToneClasses(tick)}${weekClass}`,
+      text: tick.label,
+    });
     tickEl.style.left = `${(tick.day - start) * pixelsPerDay}px`;
+    const nextDay = ticks[index + 1]?.day ?? end + 1;
+    tickEl.style.width = `${Math.max(1, (nextDay - tick.day) * pixelsPerDay)}px`;
   }
 
+  const activityPositions: ActivityPosition[] = [];
   let activityBudget = Math.max(50, Math.min(context.settings.maxRows, mobile ? 150 : 500));
   let omittedActivities = 0;
+  let rowTop = 40;
   for (const row of rows) {
     const isProject = row.record.kind === "project";
     const collapsed = isProject && state.collapsedProjects.has(row.record.path);
@@ -127,11 +145,12 @@ export function renderGantt(context: UiContext): void {
     const truncated = activitiesExpanded && visibleActivities.length < row.actual.length;
     omittedActivities += truncated ? row.actual.length - visibleActivities.length : 0;
     const activityRows = visibleActivities.length + (truncated ? 1 : 0);
+    const rowHeight = ganttRowHeight(activityRows, activitiesExpanded, state.ganttCompact);
     const rowEl = canvas.createDiv({
       cls: `qg-gantt-row ${isProject ? "qg-gantt-project-row" : "qg-gantt-unit-row"} ${state.ganttCompact ? "qg-gantt-compact" : ""}`,
     });
     rowEl.style.gridTemplateColumns = columns;
-    rowEl.style.minHeight = `${ganttRowHeight(activityRows, activitiesExpanded, state.ganttCompact)}px`;
+    rowEl.style.minHeight = `${rowHeight}px`;
     const label = rowEl.createDiv({ cls: "qg-gantt-label" });
     const titleLine = label.createDiv({ cls: "qg-gantt-title-line" });
     if (isProject) {
@@ -164,7 +183,7 @@ export function renderGantt(context: UiContext): void {
     }
 
     const timeline = rowEl.createDiv({ cls: "qg-gantt-timeline" });
-    setGrid(timeline, state.ganttZoom, pixelsPerDay);
+    setGrid(timeline, tickZoom, pixelsPerDay);
     addTodayLine(timeline, start, pixelsPerDay);
     addScheduleBar(timeline, row.record, scheduleRange(row.record), start, pixelsPerDay, context);
     addDateMarkers(timeline, row, start, pixelsPerDay, context);
@@ -177,14 +196,37 @@ export function renderGantt(context: UiContext): void {
       start,
       pixelsPerDay,
       context,
+      rowTop,
+      activityPositions,
     );
+    rowTop += rowHeight;
   }
 
+  addOverflowIndicators(frame, scroll, labelWidth, activityPositions);
+  const viewportWidth = () => Math.max(0, scroll.clientWidth - labelWidth);
+  zoomSelect.addEventListener("change", () => {
+    state.ganttViewport = captureGanttViewport(
+      scroll.scrollLeft,
+      scroll.scrollTop,
+      viewportWidth(),
+      start,
+      pixelsPerDay,
+    );
+    state.ganttZoom = zoomSelect.value as GanttZoom;
+    context.rerender();
+  });
   const todayButton = container.querySelector<HTMLButtonElement>("[data-qg-today]");
   todayButton?.addEventListener("click", () => {
-    scroll.scrollLeft = Math.max(0, (dayNumber(today()) - start) * pixelsPerDay - scroll.clientWidth / 2);
+    scroll.scrollLeft = Math.max(0, (dayNumber(today()) - start) * pixelsPerDay - viewportWidth() / 2);
   });
-  if (state.ganttZoom === "fit") scroll.scrollLeft = 0;
+  const pendingViewport = state.ganttViewport;
+  if (pendingViewport) {
+    state.ganttViewport = null;
+    scroll.scrollLeft = restoreGanttScrollLeft(pendingViewport, start, pixelsPerDay, viewportWidth());
+    scroll.scrollTop = Math.min(pendingViewport.scrollTop, Math.max(0, scroll.scrollHeight - scroll.clientHeight));
+  } else if (state.ganttZoom === "fit") {
+    scroll.scrollLeft = 0;
+  }
   if (context.units.length > visibleUnits.length || omittedActivities > 0) {
     const unitNote = context.units.length > visibleUnits.length
       ? `仅显示前 ${visibleUnits.length} 个单体，共 ${context.units.length} 个。`
@@ -202,12 +244,64 @@ export function sortedActivities(records: NoteRecord[]): NoteRecord[] {
     .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name, "zh-CN", { numeric: true }));
 }
 
+export function captureGanttViewport(
+  scrollLeft: number,
+  scrollTop: number,
+  viewportWidth: number,
+  start: number,
+  pixelsPerDay: number,
+): GanttViewport {
+  return {
+    anchorDay: start + (scrollLeft + Math.max(0, viewportWidth) / 2) / Math.max(0.0001, pixelsPerDay),
+    anchorRatio: 0.5,
+    scrollTop,
+  };
+}
+
+export function restoreGanttScrollLeft(
+  viewport: GanttViewport,
+  start: number,
+  pixelsPerDay: number,
+  viewportWidth: number,
+): number {
+  return Math.max(
+    0,
+    (viewport.anchorDay - start) * pixelsPerDay - Math.max(0, viewportWidth) * viewport.anchorRatio,
+  );
+}
+
 export function ganttRowHeight(activityRows: number, expanded: boolean, compact: boolean): number {
-  const collapsedHeight = compact ? 64 : 82;
+  const collapsedHeight = compact ? 52 : 82;
   if (!expanded || activityRows === 0) return collapsedHeight;
-  const activityTop = compact ? 53 : 65;
-  const lineHeight = compact ? 20 : 23;
-  return activityTop + activityRows * lineHeight + 8;
+  const activityTop = compact ? 44 : 65;
+  const lineHeight = compact ? 18 : 23;
+  return activityTop + activityRows * lineHeight + (compact ? 6 : 8);
+}
+
+export interface ActivityPosition {
+  x: number;
+  y: number;
+  title: string;
+}
+
+export interface VisibleActivityOverflow extends ActivityPosition {
+  side: "left" | "right";
+}
+
+export function getVisibleActivityOverflow(
+  positions: ActivityPosition[],
+  horizontalStart: number,
+  horizontalEnd: number,
+  verticalStart: number,
+  verticalEnd: number,
+): VisibleActivityOverflow[] {
+  const result: VisibleActivityOverflow[] = [];
+  for (const position of positions) {
+    if (position.y < verticalStart || position.y > verticalEnd) continue;
+    if (position.x < horizontalStart) result.push({ ...position, side: "left" });
+    else if (position.x > horizontalEnd) result.push({ ...position, side: "right" });
+  }
+  return result;
 }
 
 function renderToolbar(
@@ -215,31 +309,35 @@ function renderToolbar(
   rows: GanttRow[],
   unassigned: number,
   autoCollapseActivities: boolean,
-): void {
+): HTMLSelectElement {
   const toolbar = context.container.createDiv({ cls: "qg-view-toolbar qg-gantt-toolbar" });
   const zoom = toolbar.createEl("select", { cls: "qg-compact-select" });
   for (const item of ZOOM_LABELS) zoom.createEl("option", { text: item.label, value: item.value });
   zoom.value = context.state.ganttZoom;
-  zoom.addEventListener("change", () => {
-    context.state.ganttZoom = zoom.value as GanttZoom;
-    context.rerender();
-  });
   const todayButton = toolbar.createEl("button", { text: "定位今天", cls: "qg-secondary-button" });
   todayButton.setAttribute("data-qg-today", "true");
-  const expand = toolbar.createEl("button", { text: "全部展开", cls: "qg-secondary-button" });
-  expand.title = "展开项目层级和实际日记";
-  expand.addEventListener("click", () => {
-    context.state.collapsedProjects.clear();
+  const setActivities = (expanded: boolean) => {
     for (const record of [...context.projects, ...context.units]) {
-      context.state.activityExpanded[record.path] = true;
+      context.state.activityExpanded[record.path] = expanded;
     }
+  };
+  const expandAll = toolbar.createEl("button", { text: "全部展开", cls: "qg-secondary-button" });
+  expandAll.title = "展开项目层级和实际日记";
+  expandAll.addEventListener("click", () => {
+    context.state.collapsedProjects.clear();
+    setActivities(true);
     context.rerender();
   });
-  const collapseActivities = toolbar.createEl("button", { text: "折叠记录", cls: "qg-secondary-button" });
-  collapseActivities.addEventListener("click", () => {
-    for (const record of [...context.projects, ...context.units]) {
-      context.state.activityExpanded[record.path] = false;
-    }
+  const collapseAll = toolbar.createEl("button", { text: "全部折叠", cls: "qg-secondary-button" });
+  collapseAll.title = "折叠项目层级和实际日记";
+  collapseAll.addEventListener("click", () => {
+    for (const project of context.projects) context.state.collapsedProjects.add(project.path);
+    setActivities(false);
+    context.rerender();
+  });
+  const expand = toolbar.createEl("button", { text: "展开项目", cls: "qg-secondary-button" });
+  expand.addEventListener("click", () => {
+    context.state.collapsedProjects.clear();
     context.rerender();
   });
   const collapse = toolbar.createEl("button", { text: "折叠项目", cls: "qg-secondary-button" });
@@ -247,7 +345,20 @@ function renderToolbar(
     for (const project of context.projects) context.state.collapsedProjects.add(project.path);
     context.rerender();
   });
-  const compact = toolbar.createEl("label", { cls: "qg-check-label" });
+  const expandActivities = toolbar.createEl("button", { text: "展开记录", cls: "qg-secondary-button" });
+  expandActivities.addEventListener("click", () => {
+    setActivities(true);
+    context.rerender();
+  });
+  const collapseActivities = toolbar.createEl("button", { text: "折叠记录", cls: "qg-secondary-button" });
+  collapseActivities.addEventListener("click", () => {
+    setActivities(false);
+    context.rerender();
+  });
+  const compact = toolbar.createEl("label", {
+    cls: "qg-check-label",
+    attr: { title: "缩小行高、隐藏左侧计划日期，并压缩日记间距" },
+  });
   const checkbox = compact.createEl("input", { attr: { type: "checkbox" } });
   checkbox.checked = context.state.ganttCompact;
   compact.createSpan({ text: "紧凑行" });
@@ -259,6 +370,7 @@ function renderToolbar(
     cls: "qg-toolbar-note",
     text: `${rows.length} 行${unassigned ? ` · ${unassigned} 个未归属单体` : ""}${autoCollapseActivities ? " · 记录较多，默认折叠明细" : ""}`,
   });
+  return zoom;
 }
 
 function filteredDailies(record: NoteRecord, context: UiContext, allowed: Set<string>): NoteRecord[] {
@@ -309,22 +421,30 @@ function addActivities(
   start: number,
   width: number,
   context: UiContext,
+  rowTop: number,
+  positions: ActivityPosition[],
 ): void {
   if (total === 0) return;
-  const activityTop = compact ? 53 : 65;
-  const lineHeight = compact ? 20 : 23;
+  const activityTop = compact ? 44 : 65;
+  const lineHeight = compact ? 18 : 23;
   if (!expanded) {
     const summary = timeline.createDiv({
       cls: "qg-gantt-activity-summary",
       text: `${total} 篇日记已折叠`,
     });
-    summary.style.top = `${compact ? 43 : 57}px`;
+    summary.style.top = `${compact ? 36 : 57}px`;
     return;
   }
   activities.forEach((daily, index) => {
+    const position = (dayNumber(daily.date) - start + 0.5) * width;
+    positions.push({
+      x: position,
+      y: rowTop + activityTop + index * lineHeight + (compact ? 9 : 11),
+      title: daily.name,
+    });
     const item = timeline.createDiv({ cls: "qg-gantt-activity" });
     item.style.top = `${activityTop + index * lineHeight}px`;
-    item.style.left = `${(dayNumber(daily.date) - start + 0.5) * width - 4}px`;
+    item.style.left = `${position - 4}px`;
     item.createSpan({ cls: "qg-gantt-actual-dot" });
     const title = item.createEl("button", { text: daily.name, cls: "qg-gantt-activity-title" });
     title.title = `${daily.date}\n${daily.name}`;
@@ -338,6 +458,64 @@ function addActivities(
     omitted.style.top = `${activityTop + activities.length * lineHeight}px`;
     omitted.style.left = "8px";
   }
+}
+
+function addOverflowIndicators(
+  frame: HTMLElement,
+  scroll: HTMLElement,
+  labelWidth: number,
+  positions: ActivityPosition[],
+): void {
+  if (positions.length === 0) return;
+  const pool: HTMLButtonElement[] = [];
+  let scheduled = false;
+  const locate = (target: ActivityPosition) => {
+    const viewportWidth = Math.max(0, scroll.clientWidth - labelWidth);
+    scroll.scrollTo({
+      left: Math.max(0, target.x - viewportWidth / 2),
+      top: Math.max(0, target.y - scroll.clientHeight / 2),
+      behavior: "smooth",
+    });
+  };
+  const update = () => {
+    scheduled = false;
+    const overflow = getVisibleActivityOverflow(
+      positions,
+      scroll.scrollLeft,
+      scroll.scrollLeft + Math.max(0, scroll.clientWidth - labelWidth),
+      scroll.scrollTop + 40,
+      scroll.scrollTop + scroll.clientHeight,
+    );
+    overflow.forEach((item, index) => {
+      let button = pool[index];
+      if (!button) {
+        button = frame.createEl("button", {
+          cls: "qg-gantt-overflow-dot",
+          attr: { type: "button" },
+        });
+        pool.push(button);
+      }
+      const sideName = item.side === "left" ? "左侧" : "右侧";
+      const text = `${sideName}未显示：${item.title}，点击定位`;
+      button.hidden = false;
+      button.classList.toggle("qg-gantt-overflow-left", item.side === "left");
+      button.classList.toggle("qg-gantt-overflow-right", item.side === "right");
+      button.style.left = item.side === "left" ? `${labelWidth + 10}px` : "";
+      button.style.right = item.side === "right" ? "12px" : "";
+      button.style.top = `${item.y - scroll.scrollTop}px`;
+      button.title = text;
+      button.setAttribute("aria-label", text);
+      button.onclick = () => locate(item);
+    });
+    for (let index = overflow.length; index < pool.length; index += 1) pool[index].hidden = true;
+  };
+  const scheduleUpdate = () => {
+    if (scheduled) return;
+    scheduled = true;
+    window.requestAnimationFrame(update);
+  };
+  scroll.addEventListener("scroll", scheduleUpdate, { passive: true });
+  window.requestAnimationFrame(update);
 }
 
 function addTodayLine(timeline: HTMLElement, start: number, width: number): void {
@@ -355,41 +533,134 @@ function getScale(zoom: GanttZoom, available: number): { dayWidth: number; paddi
   return { dayWidth: 1, padding: 2, width: available };
 }
 
-function setGrid(timeline: HTMLElement, zoom: GanttZoom, width: number): void {
+export type GanttTickZoom = Exclude<GanttZoom, "fit">;
+export type GanttTickTone = "" | "weekend" | "alternate";
+
+export interface GanttTick {
+  day: number;
+  label: string;
+  tone: GanttTickTone;
+  monthAlternate: boolean;
+  monthStart: boolean;
+}
+
+export interface GanttTickLayout {
+  zoom: GanttTickZoom;
+  ticks: GanttTick[];
+}
+
+function tickToneClasses(tick: GanttTick): string {
+  const toneClass = tick.tone === "weekend"
+    ? " qg-gantt-weekend"
+    : tick.tone === "alternate" ? " qg-gantt-tick-alt" : "";
+  return `${toneClass}${tick.monthAlternate ? " qg-gantt-month-alt" : ""}${tick.monthStart ? " qg-gantt-month-start" : ""}`;
+}
+
+function addPeriodBands(
+  canvas: HTMLElement,
+  ticks: GanttTick[],
+  labelWidth: number,
+  start: number,
+  end: number,
+  pixelsPerDay: number,
+): void {
+  for (let index = 0; index < ticks.length; index += 1) {
+    const tick = ticks[index];
+    if (!tick.tone && !tick.monthAlternate && !tick.monthStart) continue;
+    const band = canvas.createDiv({ cls: `qg-gantt-band${tickToneClasses(tick)}` });
+    band.style.left = `${labelWidth + (tick.day - start) * pixelsPerDay}px`;
+    const nextDay = ticks[index + 1]?.day ?? end + 1;
+    band.style.width = `${Math.max(1, (nextDay - tick.day) * pixelsPerDay)}px`;
+  }
+}
+
+const TICK_LABEL_WIDTH: Record<GanttTickZoom, number> = {
+  day: 36,
+  week: 115,
+  month: 72,
+  quarter: 80,
+  year: 52,
+};
+
+function setGrid(timeline: HTMLElement, zoom: GanttTickZoom, width: number): void {
   const days = zoom === "day" ? 1 : zoom === "week" ? 7 : zoom === "month" ? 30 : zoom === "quarter" ? 90 : 365;
   timeline.style.backgroundSize = `${Math.max(8, days * width)}px 100%`;
 }
 
-function ganttTicks(start: number, end: number, zoom: GanttZoom): { day: number; label: string }[] {
-  const ticks: { day: number; label: string }[] = [];
-  let previousKey = "";
+export function isoWeekNumber(date: string): number {
+  const target = new Date(`${date}T00:00:00Z`);
+  target.setUTCDate(target.getUTCDate() + 4 - (target.getUTCDay() || 7));
+  const yearStart = Date.UTC(target.getUTCFullYear(), 0, 1);
+  return Math.ceil(((target.getTime() - yearStart) / 86400000 + 1) / 7);
+}
+
+function isoWeekOrdinal(date: string): number {
+  const thursday = new Date(`${date}T00:00:00Z`);
+  thursday.setUTCDate(thursday.getUTCDate() + 4 - (thursday.getUTCDay() || 7));
+  return thursday.getUTCFullYear() * 53 + isoWeekNumber(date);
+}
+
+export function ganttTicks(start: number, end: number, zoom: GanttTickZoom): GanttTick[] {
+  const ticks: GanttTick[] = [];
   for (let day = start; day <= end; day += 1) {
     const date = fromDayNumber(day);
     const year = Number(date.slice(0, 4));
     const month = Number(date.slice(5, 7));
     const weekDay = new Date(day * 86400000).getUTCDay();
-    let key = date;
     let label = `${month}/${date.slice(8)}`;
-    if (zoom === "week" || zoom === "fit") {
-      key = `${year}-${Math.floor(day / 7)}`;
-      label = `${month}/${date.slice(8)}`;
+    let tone: GanttTickTone = weekDay === 0 || weekDay === 6 ? "weekend" : "";
+    let monthAlternate = false;
+    let monthStart = false;
+    if (zoom === "week") {
       if (weekDay !== 1 && day !== start) continue;
+      label = `${date.slice(0, 4)}/${month}/${date.slice(8)}\n第${isoWeekNumber(date)}周`;
+      tone = isoWeekOrdinal(date) % 2 === 0 ? "alternate" : "";
+      monthAlternate = (year * 12 + month - 1) % 2 === 0;
+      monthStart = day === start || date.slice(0, 7) !== fromDayNumber(day + 6).slice(0, 7);
     } else if (zoom === "month") {
-      key = date.slice(0, 7);
-      label = key;
       if (!date.endsWith("-01") && day !== start) continue;
+      label = date.slice(0, 7);
+      tone = (year * 12 + month - 1) % 2 === 0 ? "alternate" : "";
     } else if (zoom === "quarter") {
-      key = `${year}-${Math.floor((month - 1) / 3)}`;
-      label = `${year} Q${Math.floor((month - 1) / 3) + 1}`;
       if (!(date.endsWith("-01") && (month - 1) % 3 === 0) && day !== start) continue;
+      const quarter = Math.floor((month - 1) / 3);
+      label = `${year} Q${quarter + 1}`;
+      tone = (year * 4 + quarter) % 2 === 0 ? "alternate" : "";
     } else if (zoom === "year") {
-      key = String(year);
-      label = key;
       if (!date.endsWith("-01-01") && day !== start) continue;
+      label = String(year);
+      tone = year % 2 === 0 ? "alternate" : "";
     }
-    if (key === previousKey) continue;
-    previousKey = key;
-    ticks.push({ day, label });
+    ticks.push({ day, label, tone, monthAlternate, monthStart });
   }
   return ticks;
+}
+
+export function thinGanttTicks(
+  ticks: GanttTick[],
+  pixelsPerDay: number,
+  minSpacing: number,
+): GanttTick[] {
+  if (ticks.length === 0) return [];
+  const result = [ticks[0]];
+  let previousDay = ticks[0].day;
+  for (const tick of ticks.slice(1)) {
+    if ((tick.day - previousDay) * pixelsPerDay < minSpacing) continue;
+    result.push(tick);
+    previousDay = tick.day;
+  }
+  return result;
+}
+
+export function fitGanttTicks(start: number, end: number, timelineWidth: number): GanttTickLayout {
+  const pixelsPerDay = timelineWidth / Math.max(1, end - start + 1);
+  for (const zoom of ["day", "week", "month", "quarter"] as const) {
+    const ticks = ganttTicks(start, end, zoom);
+    const thinned = thinGanttTicks(ticks, pixelsPerDay, TICK_LABEL_WIDTH[zoom]);
+    if (thinned.length === ticks.length) return { zoom, ticks };
+  }
+  return {
+    zoom: "year",
+    ticks: thinGanttTicks(ganttTicks(start, end, "year"), pixelsPerDay, TICK_LABEL_WIDTH.year),
+  };
 }

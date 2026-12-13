@@ -2,23 +2,35 @@ import type { App } from "obsidian";
 import type { NoteRecord, Snapshot } from "../model";
 import type { QgSettings } from "../settings";
 
-export type Tab = "overview" | "board" | "gantt" | "table";
+export type Tab = "overview" | "unitOverview" | "board" | "gantt" | "table";
 export type EntityMode = "project" | "unit" | "daily";
 export type BoardMode = "unit" | "daily";
 export type GanttZoom = "day" | "week" | "month" | "quarter" | "year" | "fit";
 export type SortDirection = "asc" | "desc";
 
+export interface GanttViewport {
+  anchorDay: number;
+  anchorRatio: number;
+  scrollTop: number;
+}
+
 export interface WorkbenchState {
   tab: Tab;
   query: string;
-  projectPath: string;
+  projectPaths: string[];
+  unitPaths: string[];
+  overviewProjectPath: string;
+  overviewUnitPath: string;
   stageFilter: string;
-  statusFilter: string;
+  entityStatusFilters: string[];
+  dailyStatusFilters: string[];
+  typeFilters: string[];
   dateFilter: string;
   boardMode: BoardMode;
   boardGroup: string;
   collapsedBoard: Set<string>;
   ganttZoom: GanttZoom;
+  ganttViewport: GanttViewport | null;
   ganttCompact: boolean;
   collapsedProjects: Set<string>;
   activityExpanded: Record<string, boolean>;
@@ -41,5 +53,6 @@ export interface UiContext {
   openRecord: (record: NoteRecord) => void;
   openPath: (path: string) => void;
   selectProject: (path: string) => void;
+  selectUnit: (path: string) => void;
   rerender: () => void;
 }

@@ -68,12 +68,18 @@ export function renderBoard(context: UiContext): void {
     return;
   }
   const visible = records.slice(0, context.settings.maxRows);
+  const selectedUnitNames = state.unitPaths
+    .map((path) => context.snapshot.records.get(path))
+    .filter((record): record is NoteRecord => record?.kind === "unit")
+    .map(recordTitle);
   const groups = new Map<string, NoteRecord[]>();
   for (const record of visible) {
-    const key = groupValue(record, state.boardMode, state.boardGroup);
-    const current = groups.get(key) ?? [];
-    current.push(record);
-    groups.set(key, current);
+    const keys = boardGroupValues(record, state.boardMode, state.boardGroup, selectedUnitNames);
+    for (const key of keys) {
+      const current = groups.get(key) ?? [];
+      current.push(record);
+      groups.set(key, current);
+    }
   }
 
   const board = container.createDiv({ cls: "qg-board" });
@@ -95,6 +101,23 @@ export function renderBoard(context: UiContext): void {
     for (const record of items) renderCard(cards, context, record);
   }
   limitNote(context, records.length, visible.length);
+}
+
+export function boardGroupValues(
+  record: NoteRecord,
+  mode: BoardMode,
+  group: string,
+  selectedUnitNames: string[] = [],
+): string[] {
+  if (mode === "daily" && group === "person") {
+    const people = rawText(record, "对接人").split("、").map((name) => name.trim()).filter(Boolean);
+    return people.length > 0 ? people : ["未填写对接人"];
+  }
+  if (mode === "daily" && group === "unit" && selectedUnitNames.length > 0) {
+    const matches = selectedUnitNames.filter((name) => record.units.includes(name));
+    if (matches.length > 0) return matches;
+  }
+  return [groupValue(record, mode, group)];
 }
 
 function groupValue(record: NoteRecord, mode: BoardMode, group: string): string {
