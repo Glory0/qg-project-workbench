@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.test-build/
+.release/
+scripts/
+*.zip
+tests/fixture.test.ts
+tests/run-local-tests.ts
+.DS_Store
