@@ -1,0 +1,19 @@
+{
+  "name": "qg-project-workbench",
+  "version": "0.3.0",
+  "private": true,
+  "description": "基于 Obsidian 原生元数据缓存的项目、单体与每日工作多视图插件",
+  "scripts": {
+    "build": "tsc --noEmit && node esbuild.config.mjs",
+    "dev": "node esbuild.config.mjs --watch",
+    "test": "esbuild tests/run-tests.ts --bundle --platform=node --format=cjs --outfile=.test-build/run-tests.cjs && node --test .test-build/run-tests.cjs",
+    "test:local": "esbuild tests/run-local-tests.ts --bundle --platform=node --format=cjs --outfile=.test-build/run-local-tests.cjs && node --test .test-build/run-local-tests.cjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "obsidian": "^1.8.10",
+    "tslib": "^2.8.1",
+    "typescript": "^5.8.3",
+    "yaml": "^2.9.1"
+  }
+}
