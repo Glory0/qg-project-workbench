@@ -46,6 +46,7 @@ const DATE_FILTERS: { value: string; label: string }[] = [
 export class QgView extends ItemView {
   private state: WorkbenchState = {
     tab: "overview",
+    headerCollapsed: false,
     query: "",
     projectPaths: [],
     unitPaths: [],
@@ -106,6 +107,8 @@ export class QgView extends ItemView {
   async onOpen(): Promise<void> {
     this.contentEl.empty();
     this.contentEl.addClass("qg-workbench");
+    const viewportWidth = this.contentEl.clientWidth || window.innerWidth;
+    this.state.headerCollapsed = viewportWidth < 650;
     const header = this.contentEl.createDiv({ cls: "qg-header" });
     const titleRow = header.createDiv({ cls: "qg-title-row" });
     const title = titleRow.createDiv();
@@ -115,8 +118,25 @@ export class QgView extends ItemView {
     titleRow.createSpan({ text: "只读", cls: "qg-readonly-badge" });
     const refresh = titleRow.createEl("button", { text: "刷新索引", cls: "qg-secondary-button" });
     refresh.addEventListener("click", () => void this.plugin.index.build());
+    const headerToggle = titleRow.createEl("button", { cls: "qg-secondary-button qg-header-toggle" });
+    const headerTools = header.createDiv({ cls: "qg-header-tools" });
+    const syncHeader = () => {
+      const collapsed = this.state.headerCollapsed;
+      headerTools.hidden = collapsed;
+      header.classList.toggle("qg-header-is-collapsed", collapsed);
+      headerToggle.setText(collapsed ? "展开顶部" : "收起顶部");
+      headerToggle.setAttribute("aria-expanded", String(!collapsed));
+      const label = collapsed ? "展开项目导航和筛选" : "收起项目导航和筛选";
+      headerToggle.title = label;
+      headerToggle.setAttribute("aria-label", label);
+    };
+    headerToggle.addEventListener("click", () => {
+      this.state.headerCollapsed = !this.state.headerCollapsed;
+      syncHeader();
+    });
+    syncHeader();
 
-    const navigation = header.createDiv({ cls: "qg-navigation" });
+    const navigation = headerTools.createDiv({ cls: "qg-navigation" });
     for (const tab of Object.keys(TAB_LABELS) as Tab[]) {
       const button = navigation.createEl("button", { text: TAB_LABELS[tab], cls: "qg-tab" });
       button.addEventListener("click", () => {
@@ -127,7 +147,7 @@ export class QgView extends ItemView {
       this.tabButtons.set(tab, button);
     }
 
-    const filters = header.createDiv({ cls: "qg-filters" });
+    const filters = headerTools.createDiv({ cls: "qg-filters" });
     this.searchInput = filters.createEl("input", {
       cls: "qg-search",
       attr: { type: "search", placeholder: "搜索笔记…" },

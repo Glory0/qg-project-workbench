@@ -26,6 +26,33 @@
   z-index: 20;
 }
 
+.qg-header-tools[hidden] {
+  display: none;
+}
+
+.qg-header-toggle {
+  flex: 0 0 auto;
+}
+
+.qg-header-is-collapsed {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.qg-header-is-collapsed .qg-title-row {
+  flex-wrap: nowrap;
+}
+
+.qg-header-is-collapsed .qg-title-row h2 {
+  font-size: 15px;
+}
+
+.qg-header-is-collapsed .qg-title-caption,
+.qg-header-is-collapsed .qg-stats,
+.qg-header-is-collapsed .qg-readonly-badge {
+  display: none;
+}
+
 .qg-title-row,
 .qg-navigation,
 .qg-filters,

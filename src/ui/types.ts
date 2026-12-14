@@ -16,6 +16,7 @@ export interface GanttViewport {
 
 export interface WorkbenchState {
   tab: Tab;
+  headerCollapsed: boolean;
   query: string;
   projectPaths: string[];
   unitPaths: string[];
