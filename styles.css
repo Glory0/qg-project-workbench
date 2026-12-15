@@ -31,7 +31,10 @@
 }
 
 .qg-header-toggle {
-  flex: 0 0 auto;
+  flex: 0 0 76px;
+  width: 76px;
+  padding-right: 4px;
+  padding-left: 4px;
 }
 
 .qg-header-is-collapsed {

@@ -111,6 +111,7 @@ export class QgView extends ItemView {
     this.state.headerCollapsed = viewportWidth < 650;
     const header = this.contentEl.createDiv({ cls: "qg-header" });
     const titleRow = header.createDiv({ cls: "qg-title-row" });
+    const headerToggle = titleRow.createEl("button", { cls: "qg-secondary-button qg-header-toggle" });
     const title = titleRow.createDiv();
     title.createEl("h2", { text: "QG 项目工作台" });
     title.createSpan({ text: " PROJECT WORKBENCH", cls: "qg-title-caption" });
@@ -118,7 +119,6 @@ export class QgView extends ItemView {
     titleRow.createSpan({ text: "只读", cls: "qg-readonly-badge" });
     const refresh = titleRow.createEl("button", { text: "刷新索引", cls: "qg-secondary-button" });
     refresh.addEventListener("click", () => void this.plugin.index.build());
-    const headerToggle = titleRow.createEl("button", { cls: "qg-secondary-button qg-header-toggle" });
     const headerTools = header.createDiv({ cls: "qg-header-tools" });
     const syncHeader = () => {
       const collapsed = this.state.headerCollapsed;
