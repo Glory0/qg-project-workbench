@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { dayNumber, NoteRecord } from "../src/model";
 import {
   captureGanttViewport,
+  clampGanttScrollOffset,
   fitGanttTicks,
   ganttTicks,
   getVisibleActivityOverflow,
@@ -126,4 +127,11 @@ test("紧凑模式实际降低折叠行与日记行高度", () => {
   assert.equal(ganttRowHeight(1, true, true), 68);
   assert.equal(ganttRowHeight(0, false, false), 82);
   assert.equal(ganttRowHeight(1, true, true) < ganttRowHeight(1, true, false), true);
+});
+
+test("Gantt 展开重渲染后恢复原滚动位置并限制在有效范围", () => {
+  assert.equal(clampGanttScrollOffset(238, 1000, 300), 238);
+  assert.equal(clampGanttScrollOffset(900, 1000, 300), 700);
+  assert.equal(clampGanttScrollOffset(-20, 1000, 300), 0);
+  assert.equal(clampGanttScrollOffset(120, 200, 300), 0);
 });

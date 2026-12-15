@@ -33,6 +33,7 @@
 .qg-header-toggle {
   flex: 0 0 76px;
   width: 76px;
+  margin-left: auto;
   padding-right: 4px;
   padding-left: 4px;
 }
@@ -1292,6 +1293,98 @@
   min-height: 16px;
   padding: 0 3px;
   line-height: 14px;
+}
+
+.qg-health-metrics {
+  margin-bottom: 14px;
+}
+
+.qg-health-toolbar .qg-compact-select {
+  max-width: 190px;
+}
+
+.qg-health-panel {
+  margin-bottom: 12px;
+}
+
+.qg-health-issue {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 11px 4px;
+  border: 0;
+  border-top: 1px solid var(--qg-border);
+  background: transparent;
+  color: var(--text-normal);
+  text-align: left;
+  cursor: pointer;
+}
+
+.qg-health-issue:hover {
+  background: var(--background-modifier-hover);
+}
+
+.qg-health-issue-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.qg-health-severity {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+}
+
+.qg-health-error .qg-health-severity {
+  color: var(--color-red);
+  background: rgba(var(--color-red-rgb), 0.12);
+}
+
+.qg-health-warning .qg-health-severity {
+  color: var(--color-orange);
+  background: rgba(var(--color-orange-rgb), 0.12);
+}
+
+.qg-health-info .qg-health-severity {
+  color: var(--color-blue);
+  background: rgba(var(--color-blue-rgb), 0.12);
+}
+
+.qg-health-record-name {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.qg-health-message {
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.qg-health-issue-footer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.qg-health-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.qg-health-open {
+  flex: 0 0 auto;
+  color: var(--text-accent);
 }
 
 .qg-table-toolbar {

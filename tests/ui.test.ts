@@ -9,6 +9,7 @@ import {
   matchesTypeFilters,
   presetDateRange,
   rawText,
+  recordSearchText,
   relatedProjects,
   scheduleRange,
   upcomingDates,
@@ -171,8 +172,31 @@ test("每日工作看板按选中的一个或多个单体归组", () => {
     units: ["单体甲", "单体乙", "单体丙"],
     noteType: "工作记录",
   });
-  assert.deepEqual(boardGroupValues(daily, "daily", "unit", []), ["单体甲"]);
+  assert.deepEqual(boardGroupValues(daily, "daily", "unit", []), ["单体甲", "单体乙", "单体丙"]);
   assert.deepEqual(boardGroupValues(daily, "daily", "unit", ["单体乙"]), ["单体乙"]);
   assert.deepEqual(boardGroupValues(daily, "daily", "unit", ["单体乙", "单体丙"]), ["单体乙", "单体丙"]);
   assert.deepEqual(boardGroupValues(daily, "daily", "type", ["单体乙"]), ["工作记录"]);
+});
+
+test("看板按全部实际关联项目分组并遵循项目筛选", () => {
+  const daily = record({ path: "D.md", kind: "daily", projects: ["项目甲", "项目乙", "项目丙"] });
+  const unit = record({ path: "U.md", kind: "unit", projects: ["项目甲", "项目乙"] });
+  assert.deepEqual(boardGroupValues(daily, "daily", "project"), ["项目甲", "项目乙", "项目丙"]);
+  assert.deepEqual(boardGroupValues(daily, "daily", "project", [], ["项目乙", "项目丙"]), ["项目乙", "项目丙"]);
+  assert.deepEqual(boardGroupValues(unit, "unit", "project"), ["项目甲", "项目乙"]);
+  assert.deepEqual(boardGroupValues(record({ path: "D0.md", kind: "daily" }), "daily", "project"), ["未关联项目"]);
+});
+
+test("搜索文本缓存内容覆盖名称路径与全部 Frontmatter", () => {
+  const daily = record({
+    path: "日记/D.md",
+    name: "2026-03-01",
+    kind: "daily",
+    fields: { 对接人: ["张三", "李四"], 自定义字段: "特殊关键词" },
+  });
+  const text = recordSearchText(daily);
+  assert.ok(text.includes("日记/d.md"));
+  assert.ok(text.includes("2026-03-01"));
+  assert.ok(text.includes("对接人 张三、李四"));
+  assert.ok(text.includes("特殊关键词"));
 });

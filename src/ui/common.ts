@@ -51,6 +51,15 @@ export function rawText(record: NoteRecord, key: string): string {
   return asValues(value).join("、");
 }
 
+export function recordSearchText(record: NoteRecord): string {
+  const fieldText = Object.keys(record.fields)
+    .map((key) => `${key} ${rawText(record, key)}`)
+    .join("\n");
+  return [record.name, displayName(record), record.path, fieldText]
+    .join("\n")
+    .toLocaleLowerCase();
+}
+
 export function projectNumber(record: NoteRecord): string {
   return rawText(record, "项目编号");
 }

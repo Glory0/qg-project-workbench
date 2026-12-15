@@ -72,9 +72,13 @@ export function renderBoard(context: UiContext): void {
     .map((path) => context.snapshot.records.get(path))
     .filter((record): record is NoteRecord => record?.kind === "unit")
     .map(recordTitle);
+  const selectedProjectNames = state.projectPaths
+    .map((path) => context.snapshot.records.get(path))
+    .filter((record): record is NoteRecord => record?.kind === "project")
+    .map(recordTitle);
   const groups = new Map<string, NoteRecord[]>();
   for (const record of visible) {
-    const keys = boardGroupValues(record, state.boardMode, state.boardGroup, selectedUnitNames);
+    const keys = boardGroupValues(record, state.boardMode, state.boardGroup, selectedUnitNames, selectedProjectNames);
     for (const key of keys) {
       const current = groups.get(key) ?? [];
       current.push(record);
@@ -108,20 +112,28 @@ export function boardGroupValues(
   mode: BoardMode,
   group: string,
   selectedUnitNames: string[] = [],
+  selectedProjectNames: string[] = [],
 ): string[] {
   if (mode === "daily" && group === "person") {
     const people = rawText(record, "对接人").split("、").map((name) => name.trim()).filter(Boolean);
     return people.length > 0 ? people : ["未填写对接人"];
   }
-  if (mode === "daily" && group === "unit" && selectedUnitNames.length > 0) {
-    const matches = selectedUnitNames.filter((name) => record.units.includes(name));
-    if (matches.length > 0) return matches;
+  if (group === "project") {
+    const projects = selectedProjectNames.length > 0
+      ? selectedProjectNames.filter((name) => record.projects.includes(name))
+      : record.projects;
+    return projects.length > 0 ? [...new Set(projects)] : ["未关联项目"];
+  }
+  if (mode === "daily" && group === "unit") {
+    const units = selectedUnitNames.length > 0
+      ? selectedUnitNames.filter((name) => record.units.includes(name))
+      : record.units;
+    return units.length > 0 ? [...new Set(units)] : ["未关联单体"];
   }
   return [groupValue(record, mode, group)];
 }
 
 function groupValue(record: NoteRecord, mode: BoardMode, group: string): string {
-  if (group === "project") return record.projects[0] || "未关联项目";
   if (mode === "unit") {
     if (group === "stage") return record.stage || "未填写阶段";
     if (group === "owner") return rawText(record, "负责人").split("、")[0] || "未填写负责人";
@@ -130,7 +142,6 @@ function groupValue(record: NoteRecord, mode: BoardMode, group: string): string 
   }
   if (group === "type") return record.noteType || "未填写类型";
   if (group === "person") return rawText(record, "对接人").split("、")[0] || "未填写对接人";
-  if (group === "unit") return record.units[0] || "未关联单体";
   if (group === "date") return record.date ? record.date.slice(0, 7) : "未填写日期";
   return record.completion || "未填写完成状态";
 }

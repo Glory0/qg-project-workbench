@@ -206,6 +206,14 @@ export function buildSnapshot(records: Iterable<NoteRecord>): Snapshot {
   };
   initializeRelations(snapshot);
 
+  const projectsByName = new Map<string, NoteRecord[]>();
+  for (const project of snapshot.projects) {
+    const name = project.projects[0] || project.name;
+    const current = projectsByName.get(name) ?? [];
+    current.push(project);
+    projectsByName.set(name, current);
+  }
+
   const unitsByName = new Map<string, NoteRecord[]>();
   for (const unit of snapshot.units) {
     for (const name of unit.units) {
@@ -215,39 +223,39 @@ export function buildSnapshot(records: Iterable<NoteRecord>): Snapshot {
     }
   }
 
+  const projectsByUnit = new Map<string, NoteRecord[]>();
   for (const unit of snapshot.units) {
-    for (const project of snapshot.projects) {
-      if (
-        unit.projects.includes(project.projects[0] || project.name) &&
-        stageMatches(unit.stage, project.stage)
-      ) {
+    const related = new Map<string, NoteRecord>();
+    for (const projectName of unit.projects) {
+      for (const project of projectsByName.get(projectName) ?? []) {
+        if (!stageMatches(unit.stage, project.stage)) continue;
+        related.set(project.path, project);
         snapshot.projectUnits.get(project.path)?.add(unit.path);
       }
     }
+    projectsByUnit.set(unit.path, [...related.values()]);
   }
 
   for (const daily of snapshot.dailies) {
     const relation = snapshot.dailyRelations.get(daily.path);
     if (!relation) continue;
 
-    for (const project of snapshot.projects) {
-      const projectName = project.projects[0] || project.name;
-      if (daily.projects.includes(projectName) && stageMatches(daily.stage, project.stage)) {
+    for (const projectName of daily.projects) {
+      for (const project of projectsByName.get(projectName) ?? []) {
+        if (!stageMatches(daily.stage, project.stage)) continue;
         relation.projectPaths.add(project.path);
         snapshot.projectDailies.get(project.path)?.add(daily.path);
       }
     }
 
     for (const unitName of daily.units) {
-      const candidates = unitsByName.get(unitName) ?? [];
-      for (const unit of candidates) {
+      for (const unit of unitsByName.get(unitName) ?? []) {
         if (daily.projects.length > 0 && !intersects(daily.projects, unit.projects)) continue;
         if (!stageMatches(daily.stage, unit.stage)) continue;
         relation.unitPaths.add(unit.path);
         snapshot.unitDailies.get(unit.path)?.add(daily.path);
 
-        for (const project of snapshot.projects) {
-          if (!snapshot.projectUnits.get(project.path)?.has(unit.path)) continue;
+        for (const project of projectsByUnit.get(unit.path) ?? []) {
           relation.projectPaths.add(project.path);
           snapshot.projectDailies.get(project.path)?.add(daily.path);
         }

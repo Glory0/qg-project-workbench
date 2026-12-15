@@ -7,7 +7,7 @@ import {
   matchesStatusFilters,
   matchesTypeFilters,
   presetDateRange,
-  rawText,
+  recordSearchText,
   relatedDailies,
   relatedUnits,
   scheduleRange,
@@ -16,6 +16,7 @@ import {
 } from "./ui/common";
 import { RecordDetailModal } from "./ui/detail";
 import { renderGantt } from "./ui/gantt";
+import { renderHealth } from "./ui/health";
 import { renderOverview } from "./ui/overview";
 import { MultiSelectDropdown } from "./ui/searchable-select";
 import { DEFAULT_TABLE_COLUMNS, renderTable } from "./ui/table";
@@ -30,6 +31,7 @@ const TAB_LABELS: Record<Tab, string> = {
   board: "卡片看板",
   gantt: "Gantt",
   table: "表格",
+  health: "数据体检",
 };
 
 const DATE_FILTERS: { value: string; label: string }[] = [
@@ -62,6 +64,7 @@ export class QgView extends ItemView {
     collapsedBoard: new Set(),
     ganttZoom: "month",
     ganttViewport: null,
+    ganttScroll: null,
     ganttCompact: false,
     collapsedProjects: new Set(),
     activityExpanded: {},
@@ -74,6 +77,8 @@ export class QgView extends ItemView {
       unit: [...DEFAULT_TABLE_COLUMNS.unit],
       daily: [...DEFAULT_TABLE_COLUMNS.daily],
     },
+    healthSeverity: "all",
+    healthType: "all",
   };
   private body!: HTMLElement;
   private stats!: HTMLElement;
@@ -87,6 +92,8 @@ export class QgView extends ItemView {
   private dateSelect!: HTMLSelectElement;
   private tabButtons = new Map<Tab, HTMLButtonElement>();
   private unsubscribe: (() => void) | null = null;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
+  private searchTextCache = new WeakMap<NoteRecord, string>();
 
   constructor(leaf: WorkspaceLeaf, private readonly plugin: QgProjectWorkbenchPlugin) {
     super(leaf);
@@ -111,14 +118,14 @@ export class QgView extends ItemView {
     this.state.headerCollapsed = viewportWidth < 650;
     const header = this.contentEl.createDiv({ cls: "qg-header" });
     const titleRow = header.createDiv({ cls: "qg-title-row" });
-    const headerToggle = titleRow.createEl("button", { cls: "qg-secondary-button qg-header-toggle" });
-    const title = titleRow.createDiv();
+    const title = titleRow.createDiv({ cls: "qg-title" });
     title.createEl("h2", { text: "QG 项目工作台" });
     title.createSpan({ text: " PROJECT WORKBENCH", cls: "qg-title-caption" });
     this.stats = titleRow.createDiv({ cls: "qg-stats" });
     titleRow.createSpan({ text: "只读", cls: "qg-readonly-badge" });
     const refresh = titleRow.createEl("button", { text: "刷新索引", cls: "qg-secondary-button" });
     refresh.addEventListener("click", () => void this.plugin.index.build());
+    const headerToggle = titleRow.createEl("button", { cls: "qg-secondary-button qg-header-toggle" });
     const headerTools = header.createDiv({ cls: "qg-header-tools" });
     const syncHeader = () => {
       const collapsed = this.state.headerCollapsed;
@@ -155,7 +162,11 @@ export class QgView extends ItemView {
     this.searchInput.addEventListener("input", () => {
       this.state.query = this.searchInput.value.trim();
       this.state.tablePage = 0;
-      this.render();
+      if (this.searchTimer) clearTimeout(this.searchTimer);
+      this.searchTimer = setTimeout(() => {
+        this.searchTimer = null;
+        this.render();
+      }, 180);
     });
     this.projectSelect = new MultiSelectDropdown(filters, "qg-project-filter", "全部项目", (values) => {
       this.state.projectPaths = values;
@@ -220,6 +231,8 @@ export class QgView extends ItemView {
   async onClose(): Promise<void> {
     this.unsubscribe?.();
     this.unsubscribe = null;
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = null;
     this.projectSelect.destroy();
     this.unitSelect.destroy();
     this.entityStatusSelect.destroy();
@@ -229,6 +242,8 @@ export class QgView extends ItemView {
   }
 
   private clearFilters(): void {
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = null;
     this.state.query = "";
     this.state.projectPaths = [];
     this.state.unitPaths = [];
@@ -308,6 +323,12 @@ export class QgView extends ItemView {
 
   private render(): void {
     if (!this.body) return;
+    if (this.state.tab === "gantt") {
+      const currentScroll = this.body.querySelector<HTMLElement>(".qg-gantt-scroll");
+      if (currentScroll) {
+        this.state.ganttScroll = { left: currentScroll.scrollLeft, top: currentScroll.scrollTop };
+      }
+    }
     for (const [tab, button] of this.tabButtons) button.classList.toggle("qg-active", tab === this.state.tab);
     const snapshot = this.plugin.index.getSnapshot();
     const loading = this.plugin.index.building ? " · 正在建立索引…" : "";
@@ -343,6 +364,7 @@ export class QgView extends ItemView {
     if (this.state.tab === "board") renderBoard(context);
     if (this.state.tab === "gantt") renderGantt(context);
     if (this.state.tab === "table") renderTable(context);
+    if (this.state.tab === "health") renderHealth(context);
   }
 
   private filteredProjects(snapshot: Snapshot): NoteRecord[] {
@@ -389,12 +411,11 @@ export class QgView extends ItemView {
     if (!matchesTypeFilters(record, this.state.typeFilters)) return false;
     if (this.state.dateFilter && !matchesDate(record, snapshot, this.state.dateFilter)) return false;
     if (!this.state.query) return true;
-    const fieldText = Object.keys(record.fields)
-      .map((key) => `${key} ${rawText(record, key)}`)
-      .join("\n");
-    const haystack = [record.name, displayName(record), record.path, fieldText]
-      .join("\n")
-      .toLocaleLowerCase();
+    let haystack = this.searchTextCache.get(record);
+    if (haystack === undefined) {
+      haystack = recordSearchText(record);
+      this.searchTextCache.set(record, haystack);
+    }
     return haystack.includes(this.state.query.toLocaleLowerCase());
   }
 

@@ -36,6 +36,14 @@ export function renderGantt(context: UiContext): void {
   const { container, state } = context;
   const mobile = container.clientWidth > 0 && container.clientWidth < 650;
   const dailyPaths = new Set(context.dailies.map((item) => item.path));
+  const activityCache = new Map<string, NoteRecord[]>();
+  const activitiesFor = (record: NoteRecord): NoteRecord[] => {
+    const cached = activityCache.get(record.path);
+    if (cached) return cached;
+    const activities = filteredDailies(record, context, dailyPaths);
+    activityCache.set(record.path, activities);
+    return activities;
+  };
   const visibleUnits = context.units.slice(0, context.settings.maxRows);
   const assigned = new Set<string>();
   const renderedUnits = new Set<string>();
@@ -45,20 +53,20 @@ export function renderGantt(context: UiContext): void {
     for (const path of context.snapshot.projectUnits.get(project.path) ?? []) assigned.add(path);
   }
   for (const project of context.projects) {
-    rows.push({ record: project, actual: filteredDailies(project, context, dailyPaths) });
+    rows.push({ record: project, actual: activitiesFor(project) });
     if (state.collapsedProjects.has(project.path)) continue;
     const unitPaths = context.snapshot.projectUnits.get(project.path) ?? new Set<string>();
     for (const unit of visibleUnits) {
       if (!unitPaths.has(unit.path) || renderedUnits.has(unit.path)) continue;
       renderedUnits.add(unit.path);
-      rows.push({ record: unit, project, actual: filteredDailies(unit, context, dailyPaths) });
+      rows.push({ record: unit, project, actual: activitiesFor(unit) });
     }
   }
   const unassigned = visibleUnits.filter((unit) => !assigned.has(unit.path));
   for (const unit of unassigned) {
     if (renderedUnits.has(unit.path)) continue;
     renderedUnits.add(unit.path);
-    rows.push({ record: unit, actual: filteredDailies(unit, context, dailyPaths) });
+    rows.push({ record: unit, actual: activitiesFor(unit) });
   }
   if (rows.length === 0) {
     emptyState(context, "没有符合筛选条件的项目或单体，或所有项目均已折叠。");
@@ -80,7 +88,7 @@ export function renderGantt(context: UiContext): void {
   }
 
   const unitActivityCount = visibleUnits.reduce(
-    (total, unit) => total + filteredDailies(unit, context, dailyPaths).length,
+    (total, unit) => total + activitiesFor(unit).length,
     0,
   );
   const autoCollapseActivities = unitActivityCount > context.settings.maxRows;
@@ -220,10 +228,16 @@ export function renderGantt(context: UiContext): void {
     scroll.scrollLeft = Math.max(0, (dayNumber(today()) - start) * pixelsPerDay - viewportWidth() / 2);
   });
   const pendingViewport = state.ganttViewport;
+  const pendingScroll = state.ganttScroll;
   if (pendingViewport) {
     state.ganttViewport = null;
+    state.ganttScroll = null;
     scroll.scrollLeft = restoreGanttScrollLeft(pendingViewport, start, pixelsPerDay, viewportWidth());
-    scroll.scrollTop = Math.min(pendingViewport.scrollTop, Math.max(0, scroll.scrollHeight - scroll.clientHeight));
+    scroll.scrollTop = clampGanttScrollOffset(pendingViewport.scrollTop, scroll.scrollHeight, scroll.clientHeight);
+  } else if (pendingScroll) {
+    state.ganttScroll = null;
+    scroll.scrollLeft = clampGanttScrollOffset(pendingScroll.left, scroll.scrollWidth, scroll.clientWidth);
+    scroll.scrollTop = clampGanttScrollOffset(pendingScroll.top, scroll.scrollHeight, scroll.clientHeight);
   } else if (state.ganttZoom === "fit") {
     scroll.scrollLeft = 0;
   }
@@ -268,6 +282,10 @@ export function restoreGanttScrollLeft(
     0,
     (viewport.anchorDay - start) * pixelsPerDay - Math.max(0, viewportWidth) * viewport.anchorRatio,
   );
+}
+
+export function clampGanttScrollOffset(offset: number, contentSize: number, viewportSize: number): number {
+  return Math.min(Math.max(0, offset), Math.max(0, contentSize - viewportSize));
 }
 
 export function ganttRowHeight(activityRows: number, expanded: boolean, compact: boolean): number {

@@ -2,7 +2,7 @@ import type { App } from "obsidian";
 import type { NoteRecord, Snapshot } from "../model";
 import type { QgSettings } from "../settings";
 
-export type Tab = "overview" | "unitOverview" | "board" | "gantt" | "table";
+export type Tab = "overview" | "unitOverview" | "board" | "gantt" | "table" | "health";
 export type EntityMode = "project" | "unit" | "daily";
 export type BoardMode = "unit" | "daily";
 export type GanttZoom = "day" | "week" | "month" | "quarter" | "year" | "fit";
@@ -32,6 +32,7 @@ export interface WorkbenchState {
   collapsedBoard: Set<string>;
   ganttZoom: GanttZoom;
   ganttViewport: GanttViewport | null;
+  ganttScroll: { left: number; top: number } | null;
   ganttCompact: boolean;
   collapsedProjects: Set<string>;
   activityExpanded: Record<string, boolean>;
@@ -40,6 +41,8 @@ export interface WorkbenchState {
   tableSortKey: string;
   tableSortDirection: SortDirection;
   tableColumns: Record<EntityMode, string[]>;
+  healthSeverity: string;
+  healthType: string;
 }
 
 export interface UiContext {
