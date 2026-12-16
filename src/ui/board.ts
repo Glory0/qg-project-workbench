@@ -7,6 +7,7 @@ import {
   isOverdue,
   lastActivity,
   limitNote,
+  personNames,
   rawText,
   recordTitle,
   relatedDailies,
@@ -115,7 +116,7 @@ export function boardGroupValues(
   selectedProjectNames: string[] = [],
 ): string[] {
   if (mode === "daily" && group === "person") {
-    const people = rawText(record, "对接人").split("、").map((name) => name.trim()).filter(Boolean);
+    const people = personNames(record.fields["对接人"]);
     return people.length > 0 ? people : ["未填写对接人"];
   }
   if (group === "project") {

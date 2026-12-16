@@ -1,6 +1,6 @@
 {
   "name": "qg-project-workbench",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "description": "基于 Obsidian 原生元数据缓存的项目、单体与每日工作多视图插件",
   "scripts": {

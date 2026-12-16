@@ -139,10 +139,9 @@ export function renderGantt(context: UiContext): void {
     tickEl.style.width = `${Math.max(1, (nextDay - tick.day) * pixelsPerDay)}px`;
   }
 
-  const activityPositions: ActivityPosition[] = [];
+  const activityAnchors: ActivityAnchor[] = [];
   let activityBudget = Math.max(50, Math.min(context.settings.maxRows, mobile ? 150 : 500));
   let omittedActivities = 0;
-  let rowTop = 40;
   for (const row of rows) {
     const isProject = row.record.kind === "project";
     const collapsed = isProject && state.collapsedProjects.has(row.record.path);
@@ -204,12 +203,11 @@ export function renderGantt(context: UiContext): void {
       start,
       pixelsPerDay,
       context,
-      rowTop,
-      activityPositions,
+      activityAnchors,
     );
-    rowTop += rowHeight;
   }
 
+  const activityPositions = measureActivityPositions(canvas, activityAnchors);
   addOverflowIndicators(frame, scroll, labelWidth, activityPositions);
   const viewportWidth = () => Math.max(0, scroll.clientWidth - labelWidth);
   zoomSelect.addEventListener("change", () => {
@@ -300,6 +298,28 @@ export interface ActivityPosition {
   x: number;
   y: number;
   title: string;
+}
+
+export interface ActivityAnchor {
+  x: number;
+  title: string;
+  dot: HTMLElement;
+}
+
+export function measureActivityPositions(
+  canvas: HTMLElement,
+  anchors: ActivityAnchor[],
+): ActivityPosition[] {
+  if (anchors.length === 0) return [];
+  const canvasTop = canvas.getBoundingClientRect().top;
+  return anchors.map((anchor) => {
+    const dot = anchor.dot.getBoundingClientRect();
+    return {
+      x: anchor.x,
+      y: dot.top + dot.height / 2 - canvasTop,
+      title: anchor.title,
+    };
+  });
 }
 
 export interface VisibleActivityOverflow extends ActivityPosition {
@@ -439,8 +459,7 @@ function addActivities(
   start: number,
   width: number,
   context: UiContext,
-  rowTop: number,
-  positions: ActivityPosition[],
+  anchors: ActivityAnchor[],
 ): void {
   if (total === 0) return;
   const activityTop = compact ? 44 : 65;
@@ -455,15 +474,11 @@ function addActivities(
   }
   activities.forEach((daily, index) => {
     const position = (dayNumber(daily.date) - start + 0.5) * width;
-    positions.push({
-      x: position,
-      y: rowTop + activityTop + index * lineHeight + (compact ? 9 : 11),
-      title: daily.name,
-    });
     const item = timeline.createDiv({ cls: "qg-gantt-activity" });
     item.style.top = `${activityTop + index * lineHeight}px`;
     item.style.left = `${position - 4}px`;
-    item.createSpan({ cls: "qg-gantt-actual-dot" });
+    const dot = item.createSpan({ cls: "qg-gantt-actual-dot" });
+    anchors.push({ x: position, title: daily.name, dot });
     const title = item.createEl("button", { text: daily.name, cls: "qg-gantt-activity-title" });
     title.title = `${daily.date}\n${daily.name}`;
     title.addEventListener("click", () => context.openRecord(daily));

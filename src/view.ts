@@ -3,7 +3,10 @@ import type QgProjectWorkbenchPlugin from "./main";
 import { displayName, NoteRecord, Snapshot } from "./model";
 import { renderBoard } from "./ui/board";
 import {
+  dailyPersonNames,
+  entityPersonNames,
   isOverdue,
+  matchesPersonFilters,
   matchesStatusFilters,
   matchesTypeFilters,
   presetDateRange,
@@ -57,6 +60,8 @@ export class QgView extends ItemView {
     stageFilter: "",
     entityStatusFilters: [],
     dailyStatusFilters: [],
+    entityPersonFilters: [],
+    dailyPersonFilters: [],
     typeFilters: [],
     dateFilter: "",
     boardMode: "unit",
@@ -88,6 +93,8 @@ export class QgView extends ItemView {
   private stageSelect!: HTMLSelectElement;
   private entityStatusSelect!: MultiSelectDropdown;
   private dailyStatusSelect!: MultiSelectDropdown;
+  private entityPersonSelect!: MultiSelectDropdown;
+  private dailyPersonSelect!: MultiSelectDropdown;
   private typeSelect!: MultiSelectDropdown;
   private dateSelect!: HTMLSelectElement;
   private tabButtons = new Map<Tab, HTMLButtonElement>();
@@ -196,8 +203,23 @@ export class QgView extends ItemView {
         this.render();
       },
     );
+    this.entityPersonSelect = new MultiSelectDropdown(
+      filters,
+      "qg-entity-person-filter",
+      "项目/子项人员",
+      (values) => {
+        this.state.entityPersonFilters = values;
+        this.state.tablePage = 0;
+        this.render();
+      },
+    );
     this.dailyStatusSelect = new MultiSelectDropdown(filters, "qg-daily-status-filter", "日记状态", (values) => {
       this.state.dailyStatusFilters = values;
+      this.state.tablePage = 0;
+      this.render();
+    });
+    this.dailyPersonSelect = new MultiSelectDropdown(filters, "qg-daily-person-filter", "日记对接人", (values) => {
+      this.state.dailyPersonFilters = values;
       this.state.tablePage = 0;
       this.render();
     });
@@ -237,6 +259,8 @@ export class QgView extends ItemView {
     this.unitSelect.destroy();
     this.entityStatusSelect.destroy();
     this.dailyStatusSelect.destroy();
+    this.entityPersonSelect.destroy();
+    this.dailyPersonSelect.destroy();
     this.typeSelect.destroy();
     this.contentEl.empty();
   }
@@ -252,6 +276,8 @@ export class QgView extends ItemView {
     this.state.stageFilter = "";
     this.state.entityStatusFilters = [];
     this.state.dailyStatusFilters = [];
+    this.state.entityPersonFilters = [];
+    this.state.dailyPersonFilters = [];
     this.state.typeFilters = [];
     this.state.dateFilter = "";
     this.state.tablePage = 0;
@@ -309,11 +335,25 @@ export class QgView extends ItemView {
       this.state.entityStatusFilters,
     );
 
+    const entityPeople = unique([...snapshot.projects, ...snapshot.units].flatMap(entityPersonNames));
+    this.state.entityPersonFilters = this.state.entityPersonFilters.filter((name) => entityPeople.includes(name));
+    this.entityPersonSelect.setOptions(
+      entityPeople.map((value) => ({ value, label: value })),
+      this.state.entityPersonFilters,
+    );
+
     const dailyStatuses = unique(snapshot.dailies.map((record) => record.completion));
     this.state.dailyStatusFilters = this.state.dailyStatusFilters.filter((status) => dailyStatuses.includes(status));
     this.dailyStatusSelect.setOptions(
       dailyStatuses.map((value) => ({ value, label: value })),
       this.state.dailyStatusFilters,
+    );
+
+    const dailyPeople = unique(snapshot.dailies.flatMap(dailyPersonNames));
+    this.state.dailyPersonFilters = this.state.dailyPersonFilters.filter((name) => dailyPeople.includes(name));
+    this.dailyPersonSelect.setOptions(
+      dailyPeople.map((value) => ({ value, label: value })),
+      this.state.dailyPersonFilters,
     );
 
     const types = unique(snapshot.dailies.map((record) => record.noteType));
@@ -408,6 +448,7 @@ export class QgView extends ItemView {
   private matches(record: NoteRecord, snapshot: Snapshot): boolean {
     if (this.state.stageFilter && record.stage !== this.state.stageFilter) return false;
     if (!matchesStatusFilters(record, this.state.entityStatusFilters, this.state.dailyStatusFilters)) return false;
+    if (!matchesPersonFilters(record, this.state.entityPersonFilters, this.state.dailyPersonFilters)) return false;
     if (!matchesTypeFilters(record, this.state.typeFilters)) return false;
     if (this.state.dateFilter && !matchesDate(record, snapshot, this.state.dateFilter)) return false;
     if (!this.state.query) return true;

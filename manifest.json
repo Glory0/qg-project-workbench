@@ -1,7 +1,7 @@
 {
   "id": "qg-project-workbench",
   "name": "QG 项目工作台",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "minAppVersion": "1.5.0",
   "description": "使用现有 Frontmatter 建立项目、单体和每日工作索引，提供总览、看板、Gantt、表格与只读数据体检。",
   "author": "QG",

@@ -9,6 +9,7 @@ import {
   getVisibleActivityOverflow,
   ganttRowHeight,
   isoWeekNumber,
+  measureActivityPositions,
   restoreGanttScrollLeft,
   sortedActivities,
 } from "../src/ui/gantt";
@@ -134,4 +135,19 @@ test("Gantt 展开重渲染后恢复原滚动位置并限制在有效范围", ()
   assert.equal(clampGanttScrollOffset(900, 1000, 300), 700);
   assert.equal(clampGanttScrollOffset(-20, 1000, 300), 0);
   assert.equal(clampGanttScrollOffset(120, 200, 300), 0);
+});
+
+test("Gantt 影子读取实际圆点中心而不是依赖估算行高", () => {
+  const elementAt = (top: number, height = 8) => ({
+    getBoundingClientRect: () => ({ top, height }),
+  }) as unknown as HTMLElement;
+  const canvas = elementAt(100, 2000);
+  const positions = measureActivityPositions(canvas, [
+    { x: 250, title: "普通行", dot: elementAt(211) },
+    { x: 300, title: "折叠或紧凑调整后的行", dot: elementAt(357) },
+  ]);
+  assert.deepEqual(positions, [
+    { x: 250, y: 115, title: "普通行" },
+    { x: 300, y: 261, title: "折叠或紧凑调整后的行" },
+  ]);
 });

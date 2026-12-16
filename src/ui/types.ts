@@ -25,6 +25,8 @@ export interface WorkbenchState {
   stageFilter: string;
   entityStatusFilters: string[];
   dailyStatusFilters: string[];
+  entityPersonFilters: string[];
+  dailyPersonFilters: string[];
   typeFilters: string[];
   dateFilter: string;
   boardMode: BoardMode;

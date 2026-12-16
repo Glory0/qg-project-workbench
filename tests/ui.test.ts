@@ -4,9 +4,13 @@ import { buildSnapshot, NoteRecord, planDatesFrom } from "../src/model";
 import { boardGroupValues } from "../src/ui/board";
 import {
   compareProjectNumbers,
+  dailyPersonNames,
+  entityPersonNames,
   isComplete,
+  matchesPersonFilters,
   matchesStatusFilters,
   matchesTypeFilters,
+  personNames,
   presetDateRange,
   rawText,
   recordSearchText,
@@ -199,4 +203,49 @@ test("搜索文本缓存内容覆盖名称路径与全部 Frontmatter", () => {
   assert.ok(text.includes("2026-03-01"));
   assert.ok(text.includes("对接人 张三、李四"));
   assert.ok(text.includes("特殊关键词"));
+});
+
+test("项目子项人员覆盖负责人、专业和设校审字段并排除非人员标记", () => {
+  const unit = record({
+    path: "U.md",
+    kind: "unit",
+    fields: {
+      负责人: "赵强",
+      建: "刘晓琴",
+      水: "彭玉泉、乔巍",
+      "结-设": ["【N】", "郝丽华"],
+      "结-校": "[[张卓韬]]",
+      "结-审": ["余杰"],
+      进行状态: "进行中",
+    },
+  });
+  assert.deepEqual(
+    entityPersonNames(unit).sort(),
+    ["赵强", "刘晓琴", "彭玉泉", "乔巍", "郝丽华", "张卓韬", "余杰"].sort(),
+  );
+  assert.equal(entityPersonNames(unit).includes("【N】"), false);
+  assert.equal(entityPersonNames(unit).includes("进行中"), false);
+});
+
+test("日记对接人支持数组、多人分隔和维基链接", () => {
+  assert.deepEqual(personNames("[[郝丽华]]、[[张卓韬]]"), ["郝丽华", "张卓韬"]);
+  const daily = record({
+    path: "D.md",
+    kind: "daily",
+    fields: { 对接人: ["马鸣 ,徐艳宏", "[[陈宇]]"] },
+  });
+  assert.deepEqual(dailyPersonNames(daily), ["马鸣", "徐艳宏", "陈宇"]);
+  assert.deepEqual(dailyPersonNames(record({ path: "U.md", kind: "unit" })), []);
+});
+
+test("项目人员与日记对接人两类筛选独立且支持多选", () => {
+  const unit = record({ path: "U.md", kind: "unit", fields: { "结-设": ["郝丽华", "岳慧涛"] } });
+  const daily = record({ path: "D.md", kind: "daily", fields: { 对接人: ["马鸣", "徐艳宏"] } });
+  assert.equal(matchesPersonFilters(unit, ["郝丽华"], []), true);
+  assert.equal(matchesPersonFilters(unit, ["张卓韬"], []), false);
+  assert.equal(matchesPersonFilters(unit, ["郝丽华"], ["马鸣"]), true);
+  assert.equal(matchesPersonFilters(daily, [], ["徐艳宏"]), true);
+  assert.equal(matchesPersonFilters(daily, [], ["陈宇"]), false);
+  assert.equal(matchesPersonFilters(daily, ["郝丽华"], ["徐艳宏"]), true);
+  assert.equal(matchesPersonFilters(daily, [], ["陈宇", "马鸣"]), true);
 });

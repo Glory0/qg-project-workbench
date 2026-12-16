@@ -60,6 +60,44 @@ export function recordSearchText(record: NoteRecord): string {
     .toLocaleLowerCase();
 }
 
+const ENTITY_PERSON_FIELD = /^(?:负责人|建|艺|水|暖|电|设计|校对|审核|审定|校核|复核|[^-]+-(?:设|校|审|其))$/;
+const NON_PERSON_VALUE = /^(?:【N】|N|[-—]+)$/i;
+
+export function personNames(value: unknown): string[] {
+  return [...new Set(
+    asValues(value)
+      .flatMap((item) => item.split(/[、，,;；]/))
+      .map((item) => item.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim())
+      .filter((item) => item && !NON_PERSON_VALUE.test(item)),
+  )];
+}
+
+export function entityPersonNames(record: NoteRecord): string[] {
+  if (record.kind === "daily") return [];
+  return [...new Set(
+    Object.entries(record.fields)
+      .filter(([field]) => ENTITY_PERSON_FIELD.test(field))
+      .flatMap(([, value]) => personNames(value)),
+  )];
+}
+
+export function dailyPersonNames(record: NoteRecord): string[] {
+  return record.kind === "daily" ? personNames(record.fields["对接人"]) : [];
+}
+
+export function matchesPersonFilters(
+  record: NoteRecord,
+  entityPeople: string[],
+  dailyPeople: string[],
+): boolean {
+  if (record.kind === "daily") {
+    const names = dailyPersonNames(record);
+    return dailyPeople.length === 0 || dailyPeople.some((name) => names.includes(name));
+  }
+  const names = entityPersonNames(record);
+  return entityPeople.length === 0 || entityPeople.some((name) => names.includes(name));
+}
+
 export function projectNumber(record: NoteRecord): string {
   return rawText(record, "项目编号");
 }

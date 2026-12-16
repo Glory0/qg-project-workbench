@@ -211,7 +211,9 @@
 }
 
 .qg-entity-status-filter,
-.qg-daily-status-filter {
+.qg-daily-status-filter,
+.qg-entity-person-filter,
+.qg-daily-person-filter {
   grid-column: span 3;
 }
 
@@ -1681,6 +1683,8 @@
   .qg-stage-filter,
   .qg-entity-status-filter,
   .qg-daily-status-filter,
+  .qg-entity-person-filter,
+  .qg-daily-person-filter,
   .qg-type-filter,
   .qg-date-filter,
   .qg-clear-button {
