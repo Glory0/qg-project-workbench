@@ -33,8 +33,10 @@
 npm install
 npm run build
 npm test
+npm run test:local
+npm run test:layout
 ```
 
 构建产物位于 `dist/main.js`。Release 需要同时提供 `main.js`、`manifest.json` 和 `styles.css`。
 
-当前版本：0.5.0。新增只读数据体检、索引与搜索性能优化，修复刷新筛选、多值看板归组和移动端 Gantt 展开滚动位置问题。仍处于个人使用与测试阶段，不包含拖动写回、自动排期、关键路径或撤销功能。
+当前版本：0.5.1。修复数据体检多行条目受 Obsidian 按钮固定高度影响而文字重叠的问题，并新增宽屏、窄屏浏览器布局发布前检查。仍处于个人使用与测试阶段，不包含拖动写回、自动排期、关键路径或撤销功能。

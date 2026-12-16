@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>QG 数据体检布局回归检查</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #f5f5f5;
+      color: #222;
+      font-family: sans-serif;
+      --background-primary: #fff;
+      --background-secondary: #f7f7f7;
+      --background-modifier-border: #ddd;
+      --background-modifier-hover: #eee;
+      --text-normal: #222;
+      --text-muted: #666;
+      --text-faint: #999;
+      --text-accent: #4678c8;
+      --color-red: #c33;
+      --color-red-rgb: 204, 51, 51;
+      --color-orange: #b86b18;
+      --color-orange-rgb: 184, 107, 24;
+      --color-blue: #4678c8;
+      --color-blue-rgb: 70, 120, 200;
+    }
+    /* 模拟导致 0.5.0 重叠的 Obsidian 全局按钮约束。 */
+    button {
+      height: 32px;
+      line-height: 1;
+      white-space: nowrap;
+      font: inherit;
+    }
+    .fixture-wide { width: 900px; }
+    .fixture-narrow { width: 340px; margin-top: 20px; }
+  </style>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <main class="qg-workbench">
+    <div class="qg-body">
+      <section class="qg-panel qg-health-panel fixture-wide">
+        <button class="qg-health-issue qg-health-error">
+          <div class="qg-health-issue-top">
+            <span class="qg-health-severity">需处理</span>
+            <span class="qg-health-record-name">白玉改扩建-施工图-锅炉房及热交换站</span>
+            <span class="qg-badge">计划1</span>
+          </div>
+          <div class="qg-health-message">日期值无法识别：2024-08-00。请使用 YYYY-MM-DD，并确认该字段没有被其他模板改写。</div>
+          <div class="qg-health-issue-footer">
+            <span class="qg-health-path">992-QG项目/2024/白玉改扩建-施工图.md</span>
+            <span class="qg-health-open">打开原笔记 →</span>
+          </div>
+        </button>
+        <button class="qg-health-issue qg-health-warning">
+          <div class="qg-health-issue-top">
+            <span class="qg-health-severity">需确认</span>
+            <span class="qg-health-record-name">2023-03-06 任务开启，施工图纸深化同时做多专业复核</span>
+            <span class="qg-badge">项目名称/单体/阶段</span>
+          </div>
+          <div class="qg-health-message">每日工作未形成任何有效项目或单体关系，请检查名称、阶段与维基链接是否匹配。</div>
+          <div class="qg-health-issue-footer">
+            <span class="qg-health-path">990-日记/2023/2023-03-06 任务开启.md</span>
+            <span class="qg-health-open">打开原笔记 →</span>
+          </div>
+        </button>
+      </section>
+      <section class="qg-panel qg-health-panel fixture-narrow">
+        <button class="qg-health-issue qg-health-info">
+          <div class="qg-health-issue-top">
+            <span class="qg-health-severity">提示</span>
+            <span class="qg-health-record-name">一个名称特别长、需要在手机窄屏自动换行的项目单体</span>
+            <span class="qg-badge">计划1事件</span>
+          </div>
+          <div class="qg-health-message">计划1 已填写日期，但计划1事件为空。这条说明需要在窄屏中自然换行，不能覆盖下一条问题。</div>
+          <div class="qg-health-issue-footer">
+            <span class="qg-health-path">992-QG项目/gantt/名称特别长的项目单体.md</span>
+            <span class="qg-health-open">打开原笔记 →</span>
+          </div>
+        </button>
+        <button class="qg-health-issue qg-health-warning">
+          <div class="qg-health-issue-top">
+            <span class="qg-health-severity">需确认</span>
+            <span class="qg-health-record-name">第二条窄屏问题</span>
+            <span class="qg-badge">阶段</span>
+          </div>
+          <div class="qg-health-message">用于检查前一个多行条目是否与本条目的标题或说明发生重叠。</div>
+          <div class="qg-health-issue-footer">
+            <span class="qg-health-path">990-日记/第二条窄屏问题.md</span>
+            <span class="qg-health-open">打开原笔记 →</span>
+          </div>
+        </button>
+      </section>
+    </div>
+  </main>
+  <pre id="qg-layout-result">PENDING</pre>
+  <script>
+    window.addEventListener("load", () => {
+      const items = [...document.querySelectorAll(".qg-health-issue")];
+      const failures = [];
+      const metrics = items.map((item, index) => {
+        const rect = item.getBoundingClientRect();
+        const childBottom = Math.max(...[...item.children].map((child) => child.getBoundingClientRect().bottom));
+        const previous = items[index - 1];
+        const previousRect = previous?.getBoundingClientRect();
+        const samePanel = previous && previous.parentElement === item.parentElement;
+        const overflow = item.scrollHeight > item.clientHeight + 1 || childBottom > rect.bottom + 1;
+        const overlap = Boolean(samePanel && previousRect.bottom > rect.top + 1);
+        if (overflow) failures.push(`${index + 1}: 内容溢出固定按钮高度`);
+        if (overlap) failures.push(`${index + 1}: 与前一个条目重叠`);
+        return {
+          item: index + 1,
+          height: Math.round(rect.height),
+          clientHeight: item.clientHeight,
+          scrollHeight: item.scrollHeight,
+          overflow,
+          overlap,
+        };
+      });
+      const result = { passed: failures.length === 0 && items.length === 4, items: items.length, failures, metrics };
+      document.getElementById("qg-layout-result").textContent = JSON.stringify(result);
+    });
+  </script>
+</body>
+</html>
